@@ -1,6 +1,6 @@
 # Duplicate File Finder
 
-![Tests](https://github.com/USERNAME/FindDuplicateFiles/actions/workflows/tests.yml/badge.svg)
+![Tests](https://github.com/ke4ukz/FindDuplicateFiles/actions/workflows/tests.yml/badge.svg)
 
 A cross-platform application for finding and managing duplicate files. Features a native GUI built with wxPython and intelligent duplicate detection using multi-stage filtering for performance.
 
