@@ -2,23 +2,24 @@
 
 ## GUI Implementation
 
-### Panels
-- [ ] `folder_selection_panel.py` - Folder list with add/remove, drag-drop support, filter options UI
-- [ ] `scan_progress_panel.py` - Progress bar, file count, current file display, cancel button
-- [ ] `review_panel.py` - Split view with group list and detail pane, keep/delete checkboxes
-- [ ] `summary_panel.py` - Final review of all selections, total space to free
+### Panels (Completed)
+- [x] `folder_selection_panel.py` - Folder list with add/remove, drag-drop support, filter options UI
+- [x] `scan_progress_panel.py` - Progress bar, file count, current file display, cancel button
+- [x] `review_panel.py` - Split view with group list and detail pane, keep/delete checkboxes
+- [x] `summary_panel.py` - Final review of all selections, total space to free
+- [x] `complete_panel.py` - Completion screen with deletion summary
 
-### Dialogs
-- [ ] `settings_dialog.py` - All filter and preference options
-- [ ] `file_preview_dialog.py` - Preview file contents before deletion
-- [ ] `skipped_files_dialog.py` - Show errors with retry option
+### Controllers (Completed)
+- [x] `scan_controller.py` - Orchestrate scan workflow, handle threading, progress updates
 
-### Controllers
-- [ ] `scan_controller.py` - Orchestrate scan workflow, handle threading, progress updates
+### Dialogs (Completed)
+- [x] `settings_dialog.py` - All filter and preference options
+- [x] `file_preview_dialog.py` - Preview file contents before deletion
+- [x] `skipped_files_dialog.py` - Show errors with retry option
 
-### Widgets
-- [ ] `file_list_ctrl.py` - Custom list control for file display
-- [ ] `group_tree_ctrl.py` - Tree view for duplicate groups
+### Widgets (Optional)
+- [ ] `file_list_ctrl.py` - Custom list control for file display (using built-in wx.ListCtrl for now)
+- [ ] `group_tree_ctrl.py` - Tree view for duplicate groups (using wx.ListCtrl for now)
 
 ## Core Enhancements
 
@@ -56,6 +57,19 @@
 - [ ] macOS .app bundle (py2app or briefcase)
 - [ ] Windows installer (pyinstaller or briefcase)
 - [ ] Linux package (.deb, .rpm, or AppImage)
+
+## CI/CD
+
+### Completed
+- [x] GitHub Actions workflow for unit tests (9 jobs: 3 OS × 3 Python versions)
+
+### Remaining
+- [ ] Release workflow (trigger on version tags)
+- [ ] Build macOS binary in CI
+- [ ] Build Windows executable in CI
+- [ ] Build Linux AppImage in CI
+- [ ] Upload binaries as release assets
+- [ ] Code signing (macOS notarization, Windows signing)
 
 ## Future Features
 

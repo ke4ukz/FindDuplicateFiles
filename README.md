@@ -160,11 +160,12 @@ This project is under active development. Current status:
 - [x] Archive content comparison
 - [x] File deletion operations
 - [x] Workflow state machine
-- [x] Basic GUI framework
 - [x] Unit tests for core modules
-- [ ] Full GUI panels implementation
-- [ ] Settings dialog
-- [ ] File preview
+- [x] GUI panels (folder selection, progress, review, summary, complete)
+- [x] Scan controller with background threading
+- [x] Settings dialog
+- [x] File preview dialog
+- [x] Skipped files dialog
 - [ ] Integration tests
 
 ## Dependencies

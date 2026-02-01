@@ -2,10 +2,27 @@
 
 import wx
 from pathlib import Path
-from typing import Optional, Type
+from typing import Optional
 
 from ..config.settings import UserSettings
-from ..models.workflow_state import WorkflowPhase, WorkflowState, PhaseTransition
+from ..models.duplicate_group import DuplicateCategory
+from ..models.scan_result import ScanResult
+from ..models.workflow_state import (
+    WorkflowPhase,
+    WorkflowState,
+    PhaseTransition,
+    ScanOptions,
+    REVIEW_PHASE_TO_CATEGORY,
+)
+from .controllers.scan_controller import ScanController
+from .dialogs import SettingsDialog
+from .panels import (
+    CompletePanel,
+    FolderSelectionPanel,
+    ReviewPanel,
+    ScanProgressPanel,
+    SummaryPanel,
+)
 
 
 class MainFrame(wx.Frame):
@@ -45,6 +62,18 @@ class MainFrame(wx.Frame):
         self.workflow = WorkflowState()
         self.workflow.set_callbacks(on_phase_change=self._on_phase_change)
 
+        # Create scan controller
+        self.controller = ScanController(
+            self.workflow,
+            on_scan_progress=self._on_scan_progress,
+            on_analyze_progress=self._on_analyze_progress,
+            on_delete_progress=self._on_delete_progress,
+            on_scan_complete=self._on_scan_complete,
+            on_analyze_complete=self._on_analyze_complete,
+            on_delete_complete=self._on_delete_complete,
+            on_error=self._on_error,
+        )
+
         # Create UI components
         self._init_menu_bar()
         self._init_status_bar()
@@ -56,6 +85,11 @@ class MainFrame(wx.Frame):
 
         # Current content panel
         self.current_panel: Optional[wx.Panel] = None
+
+        # Deletion tracking
+        self._last_deleted_count = 0
+        self._last_space_freed = 0
+        self._last_deletion_errors: list[str] = []
 
         # Show initial panel
         self._show_panel_for_phase(WorkflowPhase.FOLDER_SELECTION)
@@ -109,11 +143,11 @@ class MainFrame(wx.Frame):
         self.statusbar.SetStatusWidths([-1, 200])
         self._update_status_bar()
 
-    def _update_status_bar(self) -> None:
+    def _update_status_bar(self, status_text: str = "Ready") -> None:
         """Update status bar text."""
         phase_name = self.workflow.phase_display_name
         self.statusbar.SetStatusText(f"Phase: {phase_name}", 0)
-        self.statusbar.SetStatusText("Ready", 1)
+        self.statusbar.SetStatusText(status_text, 1)
 
     def _show_panel_for_phase(self, phase: WorkflowPhase) -> None:
         """Create and show the appropriate panel for a workflow phase."""
@@ -124,9 +158,7 @@ class MainFrame(wx.Frame):
             self.current_panel = None
 
         # Create panel based on phase
-        # For now, create a placeholder panel
-        # These will be replaced with actual panel implementations
-        self.current_panel = self._create_placeholder_panel(phase)
+        self.current_panel = self._create_panel_for_phase(phase)
 
         # Add to sizer
         self.main_sizer.Add(self.current_panel, 1, wx.EXPAND | wx.ALL, 5)
@@ -136,12 +168,92 @@ class MainFrame(wx.Frame):
         # Update status
         self._update_status_bar()
 
+    def _create_panel_for_phase(self, phase: WorkflowPhase) -> wx.Panel:
+        """Create the appropriate panel for a workflow phase."""
+        if phase == WorkflowPhase.FOLDER_SELECTION:
+            return FolderSelectionPanel(
+                self.panel_container,
+                on_start_scan=self._on_start_scan,
+                initial_paths=self.workflow.selected_paths or None,
+                initial_options=self.workflow.scan_options,
+            )
+
+        elif phase == WorkflowPhase.SCANNING:
+            return ScanProgressPanel(
+                self.panel_container,
+                title="Scanning Files",
+                description="Discovering files in selected folders...",
+                on_cancel=self._on_cancel_operation,
+                show_file_count=True,
+            )
+
+        elif phase == WorkflowPhase.ANALYZING:
+            return ScanProgressPanel(
+                self.panel_container,
+                title="Analyzing Duplicates",
+                description="Computing file hashes and detecting duplicates...",
+                on_cancel=self._on_cancel_operation,
+                show_file_count=True,
+            )
+
+        elif phase in REVIEW_PHASE_TO_CATEGORY:
+            category = REVIEW_PHASE_TO_CATEGORY[phase]
+            groups = []
+            if self.workflow.scan_result:
+                groups = self.workflow.scan_result.get_groups_by_category(category)
+
+            return ReviewPanel(
+                self.panel_container,
+                category=category,
+                groups=groups,
+                on_next=self._on_review_next,
+                on_back=self._on_review_back,
+                on_skip=self._on_review_skip,
+            )
+
+        elif phase == WorkflowPhase.SUMMARY:
+            groups_by_category = {}
+            if self.workflow.scan_result:
+                for cat in DuplicateCategory:
+                    groups = self.workflow.scan_result.get_groups_by_category(cat)
+                    if groups:
+                        groups_by_category[cat] = groups
+
+            return SummaryPanel(
+                self.panel_container,
+                groups_by_category=groups_by_category,
+                on_confirm_delete=self._on_confirm_delete,
+                on_back=self._on_summary_back,
+                on_cancel=self._on_summary_cancel,
+            )
+
+        elif phase == WorkflowPhase.DELETING:
+            return ScanProgressPanel(
+                self.panel_container,
+                title="Deleting Files",
+                description="Moving selected files to trash...",
+                on_cancel=self._on_cancel_operation,
+                show_file_count=True,
+            )
+
+        elif phase == WorkflowPhase.COMPLETE:
+            return CompletePanel(
+                self.panel_container,
+                files_deleted=self._last_deleted_count,
+                space_freed=self._last_space_freed,
+                errors=self._last_deletion_errors,
+                on_new_scan=self._on_new_scan_from_complete,
+            )
+
+        else:
+            # Fallback placeholder
+            return self._create_placeholder_panel(phase)
+
     def _create_placeholder_panel(self, phase: WorkflowPhase) -> wx.Panel:
-        """Create a placeholder panel for development."""
+        """Create a placeholder panel for unimplemented phases."""
         panel = wx.Panel(self.panel_container)
         sizer = wx.BoxSizer(wx.VERTICAL)
 
-        # Phase title
         title = wx.StaticText(panel, label=self.workflow.phase_display_name)
         title_font = title.GetFont()
         title_font.SetPointSize(18)
@@ -149,83 +261,147 @@ class MainFrame(wx.Frame):
         title.SetFont(title_font)
         sizer.Add(title, 0, wx.ALL | wx.ALIGN_CENTER, 20)
 
-        # Description based on phase
-        descriptions = {
-            WorkflowPhase.FOLDER_SELECTION: "Select folders to scan for duplicates.\n\nDrag and drop folders here or click 'Add Folder' to begin.",
-            WorkflowPhase.SCANNING: "Scanning directories for files...",
-            WorkflowPhase.ANALYZING: "Analyzing files for duplicates...",
-            WorkflowPhase.REVIEW_EXACT: "Review exact duplicate files.\n\nThese files have identical content.",
-            WorkflowPhase.REVIEW_SIMILAR_NAMES: "Review files with similar names.\n\nThese may be different versions of the same file.",
-            WorkflowPhase.REVIEW_SAME_NAME_DIFF: "Review files with same name but different content.",
-            WorkflowPhase.REVIEW_ARCHIVES: "Review archives with identical contents.",
-            WorkflowPhase.SUMMARY: "Review your selections before deletion.",
-            WorkflowPhase.DELETING: "Deleting selected files...",
-            WorkflowPhase.COMPLETE: "Scan complete!",
-        }
-
-        desc = wx.StaticText(panel, label=descriptions.get(phase, ""))
-        desc.Wrap(400)
+        desc = wx.StaticText(panel, label="This phase is not yet implemented.")
         sizer.Add(desc, 0, wx.ALL | wx.ALIGN_CENTER, 10)
-
-        # Navigation buttons
-        btn_sizer = wx.BoxSizer(wx.HORIZONTAL)
-
-        if self.workflow.can_transition(PhaseTransition.PREVIOUS):
-            back_btn = wx.Button(panel, label="< Back")
-            back_btn.Bind(wx.EVT_BUTTON, self._on_back)
-            btn_sizer.Add(back_btn, 0, wx.ALL, 5)
-
-        if self.workflow.can_transition(PhaseTransition.SKIP):
-            skip_btn = wx.Button(panel, label="Skip")
-            skip_btn.Bind(wx.EVT_BUTTON, self._on_skip)
-            btn_sizer.Add(skip_btn, 0, wx.ALL, 5)
-
-        if self.workflow.can_transition(PhaseTransition.NEXT):
-            next_label = "Start Scan" if phase == WorkflowPhase.FOLDER_SELECTION else "Next >"
-            if phase == WorkflowPhase.SUMMARY:
-                next_label = "Delete Selected"
-            elif phase == WorkflowPhase.COMPLETE:
-                next_label = None
-
-            if next_label:
-                next_btn = wx.Button(panel, label=next_label)
-                next_btn.Bind(wx.EVT_BUTTON, self._on_next)
-                btn_sizer.Add(next_btn, 0, wx.ALL, 5)
-
-        if phase == WorkflowPhase.COMPLETE:
-            restart_btn = wx.Button(panel, label="New Scan")
-            restart_btn.Bind(wx.EVT_BUTTON, self._on_restart)
-            btn_sizer.Add(restart_btn, 0, wx.ALL, 5)
-
-        sizer.Add(btn_sizer, 0, wx.ALL | wx.ALIGN_CENTER, 20)
 
         panel.SetSizer(sizer)
         return panel
+
+    # === Event Handlers ===
 
     def _on_phase_change(self, old_phase: WorkflowPhase, new_phase: WorkflowPhase) -> None:
         """Handle workflow phase change."""
         self._show_panel_for_phase(new_phase)
 
-    def _on_back(self, event: wx.CommandEvent) -> None:
-        """Handle back button click."""
-        self.workflow.transition(PhaseTransition.PREVIOUS)
+    def _on_start_scan(self, paths: list[Path], options: ScanOptions) -> None:
+        """Handle start scan from folder selection panel."""
+        # Save paths to recent
+        for path in paths:
+            self.settings.add_to_recent_paths(str(path))
+        self.settings.save()
 
-    def _on_next(self, event: wx.CommandEvent) -> None:
-        """Handle next button click."""
+        # Transition to scanning phase
         self.workflow.transition(PhaseTransition.NEXT)
 
-    def _on_skip(self, event: wx.CommandEvent) -> None:
-        """Handle skip button click."""
+        # Start the scan
+        self.controller.start_scan(paths, options)
+
+    def _on_cancel_operation(self) -> None:
+        """Handle cancel during scan/analyze/delete."""
+        self.controller.cancel()
+        self.workflow.transition(PhaseTransition.CANCEL)
+
+    def _on_scan_progress(self, files_found: int, dirs_scanned: int, current_file: str) -> None:
+        """Handle scan progress update."""
+        if isinstance(self.current_panel, ScanProgressPanel):
+            self.current_panel.set_file_stats(files_found, dirs_scanned)
+            self.current_panel.set_current_file(current_file)
+            self.current_panel.set_indeterminate()
+
+        self._update_status_bar(f"Files: {files_found:,}")
+
+    def _on_scan_complete(self, scan_result: ScanResult) -> None:
+        """Handle scan completion."""
+        # Transition to analyzing phase
+        self.workflow.transition(PhaseTransition.NEXT)
+
+        # Start analysis
+        self.controller.start_analysis()
+
+    def _on_analyze_progress(self, phase: str, current: int, total: int, message: str) -> None:
+        """Handle analysis progress update."""
+        if isinstance(self.current_panel, ScanProgressPanel):
+            if total > 0:
+                self.current_panel.set_progress(current, total, message)
+            else:
+                self.current_panel.set_status(message)
+                self.current_panel.set_indeterminate()
+
+        self._update_status_bar(message)
+
+    def _on_analyze_complete(self, scan_result: ScanResult) -> None:
+        """Handle analysis completion."""
+        # Transition to first review phase (or summary if no duplicates)
+        self.workflow.transition(PhaseTransition.NEXT)
+
+    def _on_delete_progress(self, current: int, total: int, current_file: str) -> None:
+        """Handle deletion progress update."""
+        if isinstance(self.current_panel, ScanProgressPanel):
+            self.current_panel.set_progress(current, total, f"Deleting {current}/{total}")
+            self.current_panel.set_current_file(current_file)
+
+        self._update_status_bar(f"Deleting: {current}/{total}")
+
+    def _on_delete_complete(self, deleted_count: int, total_size: int, errors: list[str]) -> None:
+        """Handle deletion completion."""
+        # Store results for complete panel
+        self._last_deleted_count = deleted_count
+        self._last_space_freed = total_size
+        self._last_deletion_errors = errors
+
+        # Transition to complete
+        self.workflow.transition(PhaseTransition.NEXT)
+
+    def _on_error(self, message: str) -> None:
+        """Handle error from controller."""
+        wx.MessageBox(message, "Error", wx.OK | wx.ICON_ERROR)
+        self._update_status_bar("Error")
+
+    def _on_review_next(self) -> None:
+        """Handle Next from review panel."""
+        self.workflow.transition(PhaseTransition.NEXT)
+
+    def _on_review_back(self) -> None:
+        """Handle Back from review panel."""
+        self.workflow.transition(PhaseTransition.PREVIOUS)
+
+    def _on_review_skip(self) -> None:
+        """Handle Skip from review panel."""
         self.workflow.transition(PhaseTransition.SKIP)
 
-    def _on_restart(self, event: wx.CommandEvent) -> None:
-        """Handle restart button click."""
+    def _on_summary_back(self) -> None:
+        """Handle Back from summary panel."""
+        self.workflow.transition(PhaseTransition.PREVIOUS)
+
+    def _on_summary_cancel(self) -> None:
+        """Handle Cancel from summary panel."""
+        self.workflow.transition(PhaseTransition.CANCEL)
+
+    def _on_confirm_delete(self) -> None:
+        """Handle confirmed deletion from summary panel."""
+        # Get files to delete
+        files_to_delete = self.controller.get_files_to_delete()
+
+        if not files_to_delete:
+            # No files to delete, skip to complete
+            self._last_deleted_count = 0
+            self._last_space_freed = 0
+            self._last_deletion_errors = []
+            self.workflow.transition(PhaseTransition.NEXT)
+            return
+
+        # Transition to deleting phase
+        self.workflow.transition(PhaseTransition.NEXT)
+
+        # Start deletion
+        use_trash = self.settings.deletion_method == "trash"
+        self.controller.start_deletion(files_to_delete, use_trash=use_trash)
+
+    def _on_new_scan_from_complete(self) -> None:
+        """Handle new scan from complete panel."""
         self.workflow.transition(PhaseTransition.RESTART)
 
     def _on_new_scan(self, event: wx.CommandEvent) -> None:
         """Handle File > New Scan."""
         if self.workflow.current_phase != WorkflowPhase.FOLDER_SELECTION:
-            # Confirm if scan in progress
+            if self.controller.is_running:
+                wx.MessageBox(
+                    "Please wait for the current operation to complete.",
+                    "Operation in Progress",
+                    wx.OK | wx.ICON_INFORMATION
+                )
+                return
+
             if wx.MessageBox(
                 "Start a new scan? Current progress will be lost.",
                 "New Scan",
@@ -235,8 +411,14 @@ class MainFrame(wx.Frame):
 
     def _on_settings(self, event: wx.CommandEvent) -> None:
         """Handle File > Settings."""
-        # TODO: Implement settings dialog
-        wx.MessageBox("Settings dialog not yet implemented.", "Settings")
+        dialog = SettingsDialog(self, self.settings)
+        if dialog.ShowModal() == wx.ID_OK:
+            self.settings = dialog.get_settings()
+            try:
+                self.settings.save()
+            except Exception:
+                pass
+        dialog.Destroy()
 
     def _on_exit(self, event: wx.CommandEvent) -> None:
         """Handle File > Exit."""
@@ -253,6 +435,10 @@ class MainFrame(wx.Frame):
 
     def _on_close(self, event: wx.CloseEvent) -> None:
         """Handle window close."""
+        # Cancel any running operation
+        if self.controller.is_running:
+            self.controller.cancel()
+
         # Save window state
         if not self.IsMaximized():
             size = self.GetSize()
