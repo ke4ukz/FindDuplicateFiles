@@ -29,12 +29,19 @@
 
 ## Testing
 
-- [ ] Unit tests for `hasher.py`
-- [ ] Unit tests for `comparator.py`
-- [ ] Unit tests for `name_parser.py`
-- [ ] Unit tests for `os_files.py`
-- [ ] Unit tests for `glob_matcher.py`
-- [ ] Integration tests with test fixtures (duplicate files, archives)
+### Completed (226 tests)
+- [x] Unit tests for `hasher.py` (43 tests)
+- [x] Unit tests for `comparator.py` (30 tests)
+- [x] Unit tests for `name_parser.py` (59 tests)
+- [x] Unit tests for `os_files.py` (51 tests)
+- [x] Unit tests for `glob_matcher.py` (43 tests)
+- [x] Test fixtures in `conftest.py` (duplicate files, archives, system files)
+
+### Remaining
+- [ ] Integration tests for full scan workflow
+- [ ] Tests for `scanner.py`
+- [ ] Tests for `archive_handler.py`
+- [ ] Tests for `file_operations.py`
 - [ ] GUI tests (if feasible)
 
 ## Documentation

@@ -131,6 +131,23 @@ FindDuplicateFiles/
 5. **Summary** - Final review before deletion
 6. **Deletion** - Move selected files to trash
 
+## Testing
+
+Run the test suite:
+
+```bash
+# Run all tests
+python -m pytest tests/ -v
+
+# Run with coverage
+python -m pytest tests/ --cov=src --cov-report=term-missing
+
+# Run specific test module
+python -m pytest tests/test_hasher.py -v
+```
+
+**Test coverage:** 226 tests covering core modules (hasher, comparator, name_parser, os_files, glob_matcher).
+
 ## Development Status
 
 This project is under active development. Current status:
@@ -142,10 +159,11 @@ This project is under active development. Current status:
 - [x] File deletion operations
 - [x] Workflow state machine
 - [x] Basic GUI framework
+- [x] Unit tests for core modules
 - [ ] Full GUI panels implementation
 - [ ] Settings dialog
 - [ ] File preview
-- [ ] Tests
+- [ ] Integration tests
 
 ## Dependencies
 
