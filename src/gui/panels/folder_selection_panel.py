@@ -114,17 +114,17 @@ class FolderSelectionPanel(wx.Panel):
         filter_box = wx.StaticBox(self, label="Filters")
         filter_sizer = wx.StaticBoxSizer(filter_box, wx.VERTICAL)
 
-        self._ignore_os_files = wx.CheckBox(self, label="Ignore OS system files (DS_Store, Thumbs.db, etc.)")
+        self._ignore_os_files = wx.CheckBox(self, label="Ignore OS system files (DS_Store, Thumbs.db, or system attribute)")
         self._ignore_os_files.SetValue(self._options.ignore_os_files)
         self._ignore_os_files.Bind(wx.EVT_CHECKBOX, self._on_option_changed)
         filter_sizer.Add(self._ignore_os_files, 0, wx.ALL, 5)
 
-        self._ignore_dotfiles = wx.CheckBox(self, label="Ignore hidden files (dotfiles)")
+        self._ignore_dotfiles = wx.CheckBox(self, label="Ignore hidden files (dotfiles or hidden attribute)")
         self._ignore_dotfiles.SetValue(self._options.ignore_dotfiles)
         self._ignore_dotfiles.Bind(wx.EVT_CHECKBOX, self._on_option_changed)
         filter_sizer.Add(self._ignore_dotfiles, 0, wx.ALL, 5)
 
-        self._include_hidden = wx.CheckBox(self, label="Include hidden folders")
+        self._include_hidden = wx.CheckBox(self, label="Include hidden folders (dotfolders or hidden attribute)")
         self._include_hidden.SetValue(self._options.include_hidden_files)
         self._include_hidden.Bind(wx.EVT_CHECKBOX, self._on_option_changed)
         filter_sizer.Add(self._include_hidden, 0, wx.ALL, 5)
@@ -166,14 +166,14 @@ class FolderSelectionPanel(wx.Panel):
 
         main_sizer.Add(content_sizer, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 15)
 
-        # Bottom: Start button
+        # Bottom: Start button (positioned to match Next button on other panels)
         bottom_sizer = wx.BoxSizer(wx.HORIZONTAL)
         bottom_sizer.AddStretchSpacer()
 
-        self._start_btn = wx.Button(self, label="Start Scan", size=(120, -1))
+        self._start_btn = wx.Button(self, label="Start Scan")
         self._start_btn.SetDefault()
         self._start_btn.Bind(wx.EVT_BUTTON, self._on_start_scan_click)
-        bottom_sizer.Add(self._start_btn, 0, wx.ALL, 5)
+        bottom_sizer.Add(self._start_btn, 0)
 
         main_sizer.Add(bottom_sizer, 0, wx.EXPAND | wx.ALL, 15)
 

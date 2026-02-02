@@ -239,27 +239,31 @@ class ScanController:
 
     def get_files_to_delete(self) -> list[Path]:
         """
-        Get all files marked for deletion across all categories.
+        Get all unique files marked for deletion across all categories.
+
+        Files may appear in multiple categories (e.g., exact duplicates that
+        also have similar names). This returns a deduplicated list.
 
         Returns:
-            List of file paths to delete
+            List of unique file paths to delete
         """
         if not self._workflow.scan_result:
             return []
 
-        files: list[Path] = []
+        # Use a set to deduplicate, then convert to list
+        files: set[Path] = set()
 
         for category in DuplicateCategory:
             groups = self._workflow.scan_result.get_groups_by_category(category)
             for group in groups:
                 for file_info in group.get_files_to_delete():
-                    files.append(file_info.path)
+                    files.add(file_info.path)
 
-        return files
+        return list(files)
 
     def get_deletion_summary(self) -> tuple[int, int]:
         """
-        Get summary of files to delete.
+        Get summary of unique files to delete.
 
         Returns:
             Tuple of (file_count, total_size)
@@ -267,17 +271,48 @@ class ScanController:
         if not self._workflow.scan_result:
             return 0, 0
 
-        count = 0
+        # Track unique files to avoid double-counting
+        seen: set[Path] = set()
         size = 0
 
         for category in DuplicateCategory:
             groups = self._workflow.scan_result.get_groups_by_category(category)
             for group in groups:
                 for file_info in group.get_files_to_delete():
-                    count += 1
-                    size += file_info.size
+                    if file_info.path not in seen:
+                        seen.add(file_info.path)
+                        size += file_info.size
 
-        return count, size
+        return len(seen), size
+
+    def get_files_marked_for_deletion_in_categories(
+        self,
+        categories: list[DuplicateCategory]
+    ) -> set[Path]:
+        """
+        Get all files marked for deletion in the specified categories.
+
+        Used to filter files from later review phases that were already
+        marked in earlier phases.
+
+        Args:
+            categories: List of categories to check
+
+        Returns:
+            Set of file paths marked for deletion
+        """
+        if not self._workflow.scan_result:
+            return set()
+
+        marked: set[Path] = set()
+
+        for category in categories:
+            groups = self._workflow.scan_result.get_groups_by_category(category)
+            for group in groups:
+                for file_info in group.get_files_to_delete():
+                    marked.add(file_info.path)
+
+        return marked
 
     @property
     def is_running(self) -> bool:

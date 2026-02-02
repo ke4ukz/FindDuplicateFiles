@@ -28,6 +28,7 @@ class ReviewPanel(wx.Panel):
         on_next: Callable[[], None],
         on_back: Callable[[], None],
         on_skip: Callable[[], None],
+        already_marked_for_deletion: Optional[set[Path]] = None,
     ):
         """
         Initialize the review panel.
@@ -39,6 +40,7 @@ class ReviewPanel(wx.Panel):
             on_next: Callback for Next button
             on_back: Callback for Back button
             on_skip: Callback for Skip button
+            already_marked_for_deletion: Files marked for deletion in earlier phases
         """
         super().__init__(parent)
 
@@ -47,6 +49,7 @@ class ReviewPanel(wx.Panel):
         self._on_next = on_next
         self._on_back = on_back
         self._on_skip = on_skip
+        self._already_marked = already_marked_for_deletion or set()
         self._current_group: Optional[DuplicateGroup] = None
 
         self._init_ui()
@@ -256,24 +259,35 @@ class ReviewPanel(wx.Panel):
             return
 
         for i, file_info in enumerate(self._current_group.files):
-            # Determine action status
+            # Check if already marked for deletion in an earlier phase
+            if file_info.path in self._already_marked:
+                action = "[PENDING]"
+                idx = self._file_list.InsertItem(i, action)
+                self._file_list.SetItem(idx, 1, str(file_info.path))
+                self._file_list.SetItem(idx, 2, file_info.size_human)
+                self._file_list.SetItem(idx, 3, file_info.modified_time.strftime("%Y-%m-%d %H:%M"))
+                # Gray text for already handled files
+                self._file_list.SetItemTextColour(idx, wx.Colour(128, 128, 128))
+                continue
+
+            # Determine action status for files not already marked
             if file_info.path in self._current_group.files_to_keep:
-                action = "KEEP"
+                action = "[KEEP]"
             elif file_info.path in self._current_group.files_to_delete:
-                action = "DELETE"
+                action = "[DELETE]"
             else:
-                action = "-"
+                action = "[ - ]"
 
             idx = self._file_list.InsertItem(i, action)
             self._file_list.SetItem(idx, 1, str(file_info.path))
             self._file_list.SetItem(idx, 2, file_info.size_human)
             self._file_list.SetItem(idx, 3, file_info.modified_time.strftime("%Y-%m-%d %H:%M"))
 
-            # Color coding
-            if action == "KEEP":
-                self._file_list.SetItemBackgroundColour(idx, wx.Colour(220, 255, 220))
-            elif action == "DELETE":
-                self._file_list.SetItemBackgroundColour(idx, wx.Colour(255, 220, 220))
+            # Use text color instead of background for better selection visibility
+            if action == "[KEEP]":
+                self._file_list.SetItemTextColour(idx, wx.Colour(0, 128, 0))  # Dark green
+            elif action == "[DELETE]":
+                self._file_list.SetItemTextColour(idx, wx.Colour(192, 0, 0))  # Dark red
 
     def _update_summary(self) -> None:
         """Update the summary text."""
@@ -296,6 +310,10 @@ class ReviewPanel(wx.Panel):
 
         file_info = self._current_group.files[idx]
 
+        # Skip files already marked in earlier phases
+        if file_info.path in self._already_marked:
+            return
+
         # Cycle: unset -> keep -> delete -> unset
         if file_info.path in self._current_group.files_to_keep:
             self._current_group.mark_for_deletion(file_info.path)
@@ -316,7 +334,9 @@ class ReviewPanel(wx.Panel):
         while idx >= 0:
             if idx < len(self._current_group.files):
                 file_info = self._current_group.files[idx]
-                self._current_group.mark_to_keep(file_info.path)
+                # Skip files already marked in earlier phases
+                if file_info.path not in self._already_marked:
+                    self._current_group.mark_to_keep(file_info.path)
             idx = self._file_list.GetNextSelected(idx)
 
         self._populate_file_list()
@@ -331,7 +351,9 @@ class ReviewPanel(wx.Panel):
         while idx >= 0:
             if idx < len(self._current_group.files):
                 file_info = self._current_group.files[idx]
-                self._current_group.mark_for_deletion(file_info.path)
+                # Skip files already marked in earlier phases
+                if file_info.path not in self._already_marked:
+                    self._current_group.mark_for_deletion(file_info.path)
             idx = self._file_list.GetNextSelected(idx)
 
         self._populate_file_list()
@@ -352,6 +374,7 @@ class ReviewPanel(wx.Panel):
             return
 
         self._current_group.apply_strategy(strategy)
+        self._cleanup_already_marked(self._current_group)
         self._populate_file_list()
         self._update_summary()
 
@@ -373,9 +396,28 @@ class ReviewPanel(wx.Panel):
 
         for group in self._groups:
             group.apply_strategy(strategy)
+            self._cleanup_already_marked(group)
 
         self._populate_file_list()
         self._update_summary()
+
+    def _cleanup_already_marked(self, group: DuplicateGroup) -> None:
+        """Remove already-marked files from group's keep/delete selections.
+
+        Files marked for deletion in earlier phases should not be selectable
+        in this phase - they're effectively already deleted.
+        """
+        if not self._already_marked:
+            return
+
+        # Remove from both sets - these files are already handled
+        for path in list(group.files_to_keep):
+            if path in self._already_marked:
+                group.files_to_keep.discard(path)
+
+        for path in list(group.files_to_delete):
+            if path in self._already_marked:
+                group.files_to_delete.discard(path)
 
     @staticmethod
     def _format_size(size: int) -> str:

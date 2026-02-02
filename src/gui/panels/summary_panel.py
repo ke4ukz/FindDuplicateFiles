@@ -15,6 +15,7 @@ class SummaryPanel(wx.Panel):
     - List of all files to be deleted
     - Total space to be freed
     - Category breakdown
+    - Choice of deletion method (trash vs permanent)
     - Final confirmation before deletion
     """
 
@@ -22,7 +23,7 @@ class SummaryPanel(wx.Panel):
         self,
         parent: wx.Window,
         groups_by_category: dict[DuplicateCategory, list[DuplicateGroup]],
-        on_confirm_delete: Callable[[], None],
+        on_confirm_delete: Callable[[bool], None],
         on_back: Callable[[], None],
         on_cancel: Callable[[], None],
     ):
@@ -32,7 +33,7 @@ class SummaryPanel(wx.Panel):
         Args:
             parent: Parent window
             groups_by_category: Dictionary mapping categories to their groups
-            on_confirm_delete: Callback when user confirms deletion
+            on_confirm_delete: Callback when user confirms deletion (bool = use_trash)
             on_back: Callback for Back button
             on_cancel: Callback for Cancel button
         """
@@ -131,18 +132,30 @@ class SummaryPanel(wx.Panel):
 
         main_sizer.Add(self._file_list, 1, wx.EXPAND | wx.ALL, 15)
 
-        # Warning text
+        # Deletion method choice
         if self._files_to_delete:
-            warning = wx.StaticText(
-                self,
-                label="Files will be moved to the system trash. "
-                      "You can recover them from the trash if needed."
-            )
-            warning.SetForegroundColour(wx.Colour(100, 100, 100))
-            main_sizer.Add(warning, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 15)
+            method_box = wx.StaticBox(self, label="Deletion Method")
+            method_sizer = wx.StaticBoxSizer(method_box, wx.VERTICAL)
 
-        # Bottom buttons
+            self._trash_radio = wx.RadioButton(
+                self,
+                label="Move to Trash (recommended - files can be recovered)",
+                style=wx.RB_GROUP
+            )
+            self._trash_radio.SetValue(True)
+            method_sizer.Add(self._trash_radio, 0, wx.ALL, 5)
+
+            self._permanent_radio = wx.RadioButton(
+                self,
+                label="Permanently delete (cannot be recovered)"
+            )
+            method_sizer.Add(self._permanent_radio, 0, wx.ALL, 5)
+
+            main_sizer.Add(method_sizer, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 15)
+
+        # Bottom buttons (layout matches review panel: status left, buttons right)
         bottom_sizer = wx.BoxSizer(wx.HORIZONTAL)
+        bottom_sizer.AddStretchSpacer()
 
         back_btn = wx.Button(self, label="< Back")
         back_btn.Bind(wx.EVT_BUTTON, lambda e: self._on_back())
@@ -150,20 +163,17 @@ class SummaryPanel(wx.Panel):
 
         cancel_btn = wx.Button(self, label="Cancel")
         cancel_btn.Bind(wx.EVT_BUTTON, lambda e: self._on_cancel())
-        bottom_sizer.Add(cancel_btn, 0, wx.RIGHT, 20)
+        bottom_sizer.Add(cancel_btn, 0, wx.RIGHT, 5)
 
-        bottom_sizer.AddStretchSpacer()
-
+        # Always show delete button, but disable if no files to delete
         if self._files_to_delete:
-            delete_btn = wx.Button(self, label=f"Delete {len(self._files_to_delete)} Files")
-            delete_btn.SetBackgroundColour(wx.Colour(220, 80, 80))
-            delete_btn.SetForegroundColour(wx.Colour(255, 255, 255))
-            delete_btn.Bind(wx.EVT_BUTTON, self._on_delete_click)
-            bottom_sizer.Add(delete_btn, 0)
+            delete_label = f"Delete {len(self._files_to_delete)} Files..."
         else:
-            no_files_text = wx.StaticText(self, label="No files selected for deletion")
-            no_files_text.SetForegroundColour(wx.SystemSettings.GetColour(wx.SYS_COLOUR_GRAYTEXT))
-            bottom_sizer.Add(no_files_text, 0, wx.ALIGN_CENTER_VERTICAL)
+            delete_label = "Delete Files..."
+        delete_btn = wx.Button(self, label=delete_label)
+        delete_btn.Bind(wx.EVT_BUTTON, self._on_delete_click)
+        delete_btn.Enable(len(self._files_to_delete) > 0)
+        bottom_sizer.Add(delete_btn, 0)
 
         main_sizer.Add(bottom_sizer, 0, wx.EXPAND | wx.ALL, 15)
 
@@ -171,16 +181,30 @@ class SummaryPanel(wx.Panel):
 
     def _on_delete_click(self, event: wx.CommandEvent) -> None:
         """Handle delete button click."""
-        result = wx.MessageBox(
-            f"Are you sure you want to delete {len(self._files_to_delete)} files?\n\n"
-            f"This will free {self._format_size(self._total_size)} of space.\n\n"
-            "Files will be moved to the system trash.",
-            "Confirm Deletion",
-            wx.YES_NO | wx.ICON_WARNING,
-        )
+        use_trash = self._trash_radio.GetValue()
+
+        if use_trash:
+            message = (
+                f"Are you sure you want to delete {len(self._files_to_delete)} files?\n\n"
+                f"This will free {self._format_size(self._total_size)} of space.\n\n"
+                "Files will be moved to the system trash and can be recovered if needed."
+            )
+            title = "Confirm Deletion"
+            icon = wx.YES_NO | wx.ICON_WARNING
+        else:
+            message = (
+                f"Are you sure you want to PERMANENTLY delete {len(self._files_to_delete)} files?\n\n"
+                f"This will free {self._format_size(self._total_size)} of space.\n\n"
+                "WARNING: This action cannot be undone!\n"
+                "Files will be permanently removed and cannot be recovered."
+            )
+            title = "Confirm PERMANENT Deletion"
+            icon = wx.YES_NO | wx.ICON_EXCLAMATION
+
+        result = wx.MessageBox(message, title, icon)
 
         if result == wx.YES:
-            self._on_confirm_delete()
+            self._on_confirm_delete(use_trash)
 
     @staticmethod
     def _category_name(category: DuplicateCategory) -> str:

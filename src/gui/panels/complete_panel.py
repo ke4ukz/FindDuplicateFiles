@@ -99,14 +99,19 @@ class CompletePanel(wx.Panel):
 
             center_sizer.Add(error_sizer, 0, wx.ALIGN_CENTER | wx.BOTTOM, 20)
 
-        # New scan button
-        new_scan_btn = wx.Button(self, label="Start New Scan", size=(150, -1))
-        new_scan_btn.SetDefault()
-        new_scan_btn.Bind(wx.EVT_BUTTON, lambda e: self._on_new_scan())
-        center_sizer.Add(new_scan_btn, 0, wx.ALIGN_CENTER)
-
         main_sizer.Add(center_sizer, 0, wx.ALIGN_CENTER)
         main_sizer.AddStretchSpacer(1)
+
+        # Bottom button bar (consistent with other panels)
+        bottom_sizer = wx.BoxSizer(wx.HORIZONTAL)
+        bottom_sizer.AddStretchSpacer()
+
+        new_scan_btn = wx.Button(self, label="Start New Scan")
+        new_scan_btn.SetDefault()
+        new_scan_btn.Bind(wx.EVT_BUTTON, lambda e: self._on_new_scan())
+        bottom_sizer.Add(new_scan_btn, 0)
+
+        main_sizer.Add(bottom_sizer, 0, wx.EXPAND | wx.ALL, 15)
 
         self.SetSizer(main_sizer)
 

@@ -13,6 +13,7 @@ from ..models.workflow_state import (
     PhaseTransition,
     ScanOptions,
     REVIEW_PHASE_TO_CATEGORY,
+    REVIEW_PHASES,
 )
 from .controllers.scan_controller import ScanController
 from .dialogs import SettingsDialog
@@ -202,6 +203,12 @@ class MainFrame(wx.Frame):
             if self.workflow.scan_result:
                 groups = self.workflow.scan_result.get_groups_by_category(category)
 
+            # Get files already marked for deletion in earlier phases
+            earlier_categories = self._get_earlier_categories(phase)
+            already_marked = self.controller.get_files_marked_for_deletion_in_categories(
+                earlier_categories
+            )
+
             return ReviewPanel(
                 self.panel_container,
                 category=category,
@@ -209,6 +216,7 @@ class MainFrame(wx.Frame):
                 on_next=self._on_review_next,
                 on_back=self._on_review_back,
                 on_skip=self._on_review_skip,
+                already_marked_for_deletion=already_marked,
             )
 
         elif phase == WorkflowPhase.SUMMARY:
@@ -266,6 +274,21 @@ class MainFrame(wx.Frame):
 
         panel.SetSizer(sizer)
         return panel
+
+    def _get_earlier_categories(self, phase: WorkflowPhase) -> list[DuplicateCategory]:
+        """Get categories that come before the given review phase.
+
+        Used to determine which files were already marked for deletion in
+        earlier phases, so they can be shown as "pending" in later phases.
+        """
+        earlier_categories = []
+        for review_phase in REVIEW_PHASES:
+            if review_phase == phase:
+                break
+            category = REVIEW_PHASE_TO_CATEGORY.get(review_phase)
+            if category:
+                earlier_categories.append(category)
+        return earlier_categories
 
     # === Event Handlers ===
 
@@ -367,8 +390,12 @@ class MainFrame(wx.Frame):
         """Handle Cancel from summary panel."""
         self.workflow.transition(PhaseTransition.CANCEL)
 
-    def _on_confirm_delete(self) -> None:
-        """Handle confirmed deletion from summary panel."""
+    def _on_confirm_delete(self, use_trash: bool = True) -> None:
+        """Handle confirmed deletion from summary panel.
+
+        Args:
+            use_trash: If True, move files to trash; if False, permanently delete
+        """
         # Get files to delete
         files_to_delete = self.controller.get_files_to_delete()
 
@@ -383,8 +410,7 @@ class MainFrame(wx.Frame):
         # Transition to deleting phase
         self.workflow.transition(PhaseTransition.NEXT)
 
-        # Start deletion
-        use_trash = self.settings.deletion_method == "trash"
+        # Start deletion with user's chosen method
         self.controller.start_deletion(files_to_delete, use_trash=use_trash)
 
     def _on_new_scan_from_complete(self) -> None:
