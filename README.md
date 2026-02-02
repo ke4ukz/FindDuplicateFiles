@@ -29,6 +29,14 @@ A cross-platform application for finding and managing duplicate files. Features 
   - Optional permanent deletion
   - Batch operations with progress reporting
 
+- **Library Scan Mode** (Persistent Cross-Drive Detection)
+  - Store file metadata in SQLite database across sessions
+  - Find duplicates across drives that aren't connected simultaneously
+  - Volumes identified by UUID/GUID (works across mount point changes)
+  - User-friendly aliases for volumes (e.g., "Work Backup", "Photos Drive")
+  - Visual indicators for files on offline drives
+  - Prompts to connect drives during deletion with retry/skip options
+
 - **Cross-Platform**
   - Windows, macOS, and Linux
   - Native look and feel using OS widgets
@@ -90,23 +98,26 @@ FindDuplicateFiles/
 │   │   ├── hasher.py           # File hashing (partial/full)
 │   │   ├── comparator.py       # Duplicate detection algorithms
 │   │   ├── archive_handler.py  # ZIP/TAR content comparison
-│   │   └── file_operations.py  # Safe file deletion
+│   │   ├── file_operations.py  # Safe file deletion
+│   │   └── database.py         # SQLite storage for Library mode
 │   ├── models/                 # Data structures
 │   │   ├── file_info.py        # File metadata
 │   │   ├── duplicate_group.py  # Duplicate grouping
 │   │   ├── scan_result.py      # Aggregated results
 │   │   ├── scan_error.py       # Error tracking
-│   │   └── workflow_state.py   # Phase state machine
+│   │   ├── workflow_state.py   # Phase state machine
+│   │   └── volume.py           # Volume and VolumeFile models
 │   ├── gui/                    # wxPython interface
 │   │   ├── app.py              # Application class
 │   │   ├── main_frame.py       # Main window
 │   │   ├── panels/             # Phase-specific panels
-│   │   ├── dialogs/            # Settings, preview dialogs
+│   │   ├── dialogs/            # Settings, preview, offline drive dialogs
 │   │   └── controllers/        # MVP presenters
 │   ├── utils/                  # Utilities
 │   │   ├── os_files.py         # OS system file patterns
 │   │   ├── name_parser.py      # Revision suffix detection
-│   │   └── glob_matcher.py     # Glob pattern matching
+│   │   ├── glob_matcher.py     # Glob pattern matching
+│   │   └── volume_id.py        # Cross-platform volume identification
 │   └── config/
 │       └── settings.py         # User preferences
 ├── tests/                      # Test suite
@@ -166,6 +177,9 @@ This project is under active development. Current status:
 - [x] Settings dialog
 - [x] File preview dialog
 - [x] Skipped files dialog
+- [x] Library Scan mode (persistent cross-drive detection)
+- [x] Volume identification (macOS, Windows, Linux)
+- [x] Offline drive handling with user prompts
 - [ ] Integration tests
 
 ## Dependencies

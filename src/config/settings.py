@@ -56,6 +56,12 @@ class UserSettings:
     deletion_method: str = "trash"  # trash, permanent
     confirm_before_delete: bool = True
 
+    # === Library Mode (Persistent Database) ===
+    library_mode_enabled: bool = False  # Remember last mode choice
+    database_path: Optional[str] = None  # Custom location (None = default)
+    verify_files_before_delete: bool = True  # Re-check existence before deletion
+    stale_file_threshold_days: int = 30  # Re-scan files older than this
+
     # === UI State ===
     window_width: int = 1200
     window_height: int = 800

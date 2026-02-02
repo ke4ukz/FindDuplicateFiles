@@ -11,6 +11,17 @@ if TYPE_CHECKING:
     from .scan_result import ScanResult
 
 
+class ScanMode(Enum):
+    """Mode for duplicate scanning.
+
+    QUICK: Single-session scan, no persistence (original behavior)
+    LIBRARY: Persistent database mode for cross-drive detection
+    """
+
+    QUICK = auto()
+    LIBRARY = auto()
+
+
 class WorkflowPhase(Enum):
     """
     Phases of the duplicate finding workflow.
@@ -64,6 +75,9 @@ REVIEW_PHASES = [
 class ScanOptions:
     """Configuration options for a scan."""
 
+    # Scan mode
+    scan_mode: ScanMode = ScanMode.QUICK
+
     # File discovery options
     include_hidden_files: bool = False
     follow_symlinks: bool = False
@@ -94,10 +108,19 @@ class ScanOptions:
     # Archive handling
     compare_archive_contents: bool = True
 
+    # Library mode options (only used when scan_mode == LIBRARY)
+    include_database_volumes: list[str] = field(default_factory=list)  # Volume IDs to include
+    verify_database_files: bool = True  # Verify files still exist before using cached data
+
     @property
     def large_file_threshold_bytes(self) -> int:
         """Get threshold in bytes."""
         return self.large_file_threshold_mb * 1024 * 1024
+
+    @property
+    def is_library_mode(self) -> bool:
+        """Check if using library (persistent) mode."""
+        return self.scan_mode == ScanMode.LIBRARY
 
 
 @dataclass

@@ -5,18 +5,22 @@ from pathlib import Path
 from typing import Optional
 
 from ..config.settings import UserSettings
+from ..core.database import FileDatabase
 from ..models.duplicate_group import DuplicateCategory
 from ..models.scan_result import ScanResult
+from ..models.volume import VolumeStatus
 from ..models.workflow_state import (
     WorkflowPhase,
     WorkflowState,
     PhaseTransition,
+    ScanMode,
     ScanOptions,
     REVIEW_PHASE_TO_CATEGORY,
     REVIEW_PHASES,
 )
+from ..utils.volume_id import VolumeIdentifier
 from .controllers.scan_controller import ScanController
-from .dialogs import SettingsDialog
+from .dialogs import SettingsDialog, OfflineDriveDialog, OfflineDriveAction
 from .panels import (
     CompletePanel,
     FolderSelectionPanel,
@@ -63,9 +67,15 @@ class MainFrame(wx.Frame):
         self.workflow = WorkflowState()
         self.workflow.set_callbacks(on_phase_change=self._on_phase_change)
 
+        # Initialize database and volume identifier for Library mode
+        self.database = FileDatabase()
+        self.volume_identifier = VolumeIdentifier()
+
         # Create scan controller
         self.controller = ScanController(
             self.workflow,
+            database=self.database,
+            volume_identifier=self.volume_identifier,
             on_scan_progress=self._on_scan_progress,
             on_analyze_progress=self._on_analyze_progress,
             on_delete_progress=self._on_delete_progress,
@@ -177,6 +187,7 @@ class MainFrame(wx.Frame):
                 on_start_scan=self._on_start_scan,
                 initial_paths=self.workflow.selected_paths or None,
                 initial_options=self.workflow.scan_options,
+                database=self.database,
             )
 
         elif phase == WorkflowPhase.SCANNING:
@@ -209,6 +220,9 @@ class MainFrame(wx.Frame):
                 earlier_categories
             )
 
+            # Get offline files info for Library mode
+            offline_files = self.controller.get_offline_files()
+
             return ReviewPanel(
                 self.panel_container,
                 category=category,
@@ -217,6 +231,7 @@ class MainFrame(wx.Frame):
                 on_back=self._on_review_back,
                 on_skip=self._on_review_skip,
                 already_marked_for_deletion=already_marked,
+                offline_files=offline_files,
             )
 
         elif phase == WorkflowPhase.SUMMARY:
@@ -407,11 +422,117 @@ class MainFrame(wx.Frame):
             self.workflow.transition(PhaseTransition.NEXT)
             return
 
+        # In Library mode, check for offline drives
+        if self.workflow.scan_options and self.workflow.scan_options.is_library_mode:
+            files_to_delete = self._handle_offline_files_for_deletion(files_to_delete)
+            if files_to_delete is None:
+                # User cancelled
+                return
+            if not files_to_delete:
+                # All files were offline and skipped
+                self._last_deleted_count = 0
+                self._last_space_freed = 0
+                self._last_deletion_errors = []
+                self.workflow.transition(PhaseTransition.NEXT)
+                return
+
         # Transition to deleting phase
         self.workflow.transition(PhaseTransition.NEXT)
 
         # Start deletion with user's chosen method
         self.controller.start_deletion(files_to_delete, use_trash=use_trash)
+
+    def _handle_offline_files_for_deletion(
+        self, files_to_delete: list[Path]
+    ) -> Optional[list[Path]]:
+        """Handle offline drives during deletion.
+
+        Shows dialog for each offline volume with files to delete.
+
+        Args:
+            files_to_delete: Original list of files to delete
+
+        Returns:
+            Updated list with offline files handled, or None if cancelled
+        """
+        from ..models.volume import Volume
+
+        # Group files by volume
+        offline_volumes: dict[str, tuple[Volume, list[Path]]] = {}
+
+        for path in files_to_delete:
+            vol_info = self.volume_identifier.get_volume_for_path(path)
+            if vol_info:
+                # Check if volume is still accessible
+                if not vol_info.mount_point.exists():
+                    # Get volume from database
+                    db_volume = self.database.get_volume(vol_info.volume_id)
+                    if db_volume:
+                        if vol_info.volume_id not in offline_volumes:
+                            offline_volumes[vol_info.volume_id] = (db_volume, [])
+                        offline_volumes[vol_info.volume_id][1].append(path)
+
+        if not offline_volumes:
+            return files_to_delete
+
+        # Handle each offline volume
+        remaining_files = list(files_to_delete)
+
+        for volume_id, (volume, vol_files) in offline_volumes.items():
+            dialog = OfflineDriveDialog(self, volume, len(vol_files))
+            result = dialog.ShowModal()
+            action = dialog.action
+            new_mount = dialog.specified_path
+            dialog.Destroy()
+
+            if action == OfflineDriveAction.CANCEL:
+                return None
+
+            elif action == OfflineDriveAction.RETRY:
+                # Check if volume is now accessible
+                found_mount = self.volume_identifier.find_volume_mount_point(volume_id)
+                if not found_mount:
+                    wx.MessageBox(
+                        f"Volume '{volume.display_name}' is still not connected.",
+                        "Volume Not Found",
+                        wx.OK | wx.ICON_WARNING
+                    )
+                    # Remove these files from deletion list
+                    for f in vol_files:
+                        if f in remaining_files:
+                            remaining_files.remove(f)
+                # Otherwise, paths should work now
+
+            elif action == OfflineDriveAction.SPECIFY_LOCATION:
+                if new_mount:
+                    # Update paths to new mount point
+                    for old_path in vol_files:
+                        # Get relative path
+                        vol_db_info = self.database.get_volume(volume_id)
+                        if vol_db_info and vol_db_info.last_mount_point:
+                            try:
+                                rel_path = old_path.relative_to(vol_db_info.last_mount_point)
+                                new_path = new_mount / rel_path
+                                if new_path.exists():
+                                    # Replace old path with new path
+                                    if old_path in remaining_files:
+                                        idx = remaining_files.index(old_path)
+                                        remaining_files[idx] = new_path
+                            except ValueError:
+                                pass
+                else:
+                    # No mount specified, skip these files
+                    for f in vol_files:
+                        if f in remaining_files:
+                            remaining_files.remove(f)
+
+            elif action == OfflineDriveAction.SKIP:
+                # Remove these files from deletion list
+                for f in vol_files:
+                    if f in remaining_files:
+                        remaining_files.remove(f)
+
+        return remaining_files
 
     def _on_new_scan_from_complete(self) -> None:
         """Handle new scan from complete panel."""

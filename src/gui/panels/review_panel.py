@@ -29,6 +29,7 @@ class ReviewPanel(wx.Panel):
         on_back: Callable[[], None],
         on_skip: Callable[[], None],
         already_marked_for_deletion: Optional[set[Path]] = None,
+        offline_files: Optional[dict[Path, str]] = None,
     ):
         """
         Initialize the review panel.
@@ -41,6 +42,7 @@ class ReviewPanel(wx.Panel):
             on_back: Callback for Back button
             on_skip: Callback for Skip button
             already_marked_for_deletion: Files marked for deletion in earlier phases
+            offline_files: Dict mapping offline file paths to volume display names
         """
         super().__init__(parent)
 
@@ -50,6 +52,7 @@ class ReviewPanel(wx.Panel):
         self._on_back = on_back
         self._on_skip = on_skip
         self._already_marked = already_marked_for_deletion or set()
+        self._offline_files = offline_files or {}
         self._current_group: Optional[DuplicateGroup] = None
 
         self._init_ui()
@@ -259,6 +262,10 @@ class ReviewPanel(wx.Panel):
             return
 
         for i, file_info in enumerate(self._current_group.files):
+            # Check if file is from an offline volume
+            is_offline = file_info.path in self._offline_files
+            volume_name = self._offline_files.get(file_info.path, "")
+
             # Check if already marked for deletion in an earlier phase
             if file_info.path in self._already_marked:
                 action = "[PENDING]"
@@ -268,6 +275,19 @@ class ReviewPanel(wx.Panel):
                 self._file_list.SetItem(idx, 3, file_info.modified_time.strftime("%Y-%m-%d %H:%M"))
                 # Gray text for already handled files
                 self._file_list.SetItemTextColour(idx, wx.Colour(128, 128, 128))
+                continue
+
+            # Handle offline files
+            if is_offline:
+                action = "[OFFLINE]"
+                idx = self._file_list.InsertItem(i, action)
+                self._file_list.SetItem(idx, 1, str(file_info.path))
+                self._file_list.SetItem(idx, 2, file_info.size_human)
+                self._file_list.SetItem(idx, 3, file_info.modified_time.strftime("%Y-%m-%d %H:%M"))
+                # Gray italic text for offline files
+                self._file_list.SetItemTextColour(idx, wx.Colour(128, 128, 128))
+                # Note: wx.ListCtrl doesn't support per-item tooltips easily,
+                # but we track the volume name for potential use
                 continue
 
             # Determine action status for files not already marked
@@ -314,6 +334,17 @@ class ReviewPanel(wx.Panel):
         if file_info.path in self._already_marked:
             return
 
+        # Skip offline files (can't interact until volume is connected)
+        if file_info.path in self._offline_files:
+            volume_name = self._offline_files[file_info.path]
+            wx.MessageBox(
+                f"This file is on an offline drive: {volume_name}\n\n"
+                "Connect the drive to modify this file's status.",
+                "Offline File",
+                wx.OK | wx.ICON_INFORMATION,
+            )
+            return
+
         # Cycle: unset -> keep -> delete -> unset
         if file_info.path in self._current_group.files_to_keep:
             self._current_group.mark_for_deletion(file_info.path)
@@ -334,8 +365,9 @@ class ReviewPanel(wx.Panel):
         while idx >= 0:
             if idx < len(self._current_group.files):
                 file_info = self._current_group.files[idx]
-                # Skip files already marked in earlier phases
-                if file_info.path not in self._already_marked:
+                # Skip files already marked in earlier phases or offline
+                if (file_info.path not in self._already_marked and
+                        file_info.path not in self._offline_files):
                     self._current_group.mark_to_keep(file_info.path)
             idx = self._file_list.GetNextSelected(idx)
 
@@ -351,8 +383,9 @@ class ReviewPanel(wx.Panel):
         while idx >= 0:
             if idx < len(self._current_group.files):
                 file_info = self._current_group.files[idx]
-                # Skip files already marked in earlier phases
-                if file_info.path not in self._already_marked:
+                # Skip files already marked in earlier phases or offline
+                if (file_info.path not in self._already_marked and
+                        file_info.path not in self._offline_files):
                     self._current_group.mark_for_deletion(file_info.path)
             idx = self._file_list.GetNextSelected(idx)
 

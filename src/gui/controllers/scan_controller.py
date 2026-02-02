@@ -4,7 +4,7 @@ import threading
 import wx
 from datetime import datetime
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Optional, TYPE_CHECKING
 from uuid import uuid4
 
 from ...core.comparator import DuplicateComparator
@@ -13,6 +13,10 @@ from ...core.scanner import DirectoryScanner
 from ...models.duplicate_group import DuplicateCategory
 from ...models.scan_result import ScanResult
 from ...models.workflow_state import ScanOptions, WorkflowState
+
+if TYPE_CHECKING:
+    from ...core.database import FileDatabase
+    from ...utils.volume_id import VolumeIdentifier
 
 
 class ScanController:
@@ -26,6 +30,8 @@ class ScanController:
     def __init__(
         self,
         workflow: WorkflowState,
+        database: Optional["FileDatabase"] = None,
+        volume_identifier: Optional["VolumeIdentifier"] = None,
         on_scan_progress: Optional[Callable[[int, int, str], None]] = None,
         on_analyze_progress: Optional[Callable[[str, int, int, str], None]] = None,
         on_delete_progress: Optional[Callable[[int, int, str], None]] = None,
@@ -39,6 +45,8 @@ class ScanController:
 
         Args:
             workflow: WorkflowState instance
+            database: Optional FileDatabase for Library mode persistence
+            volume_identifier: Optional VolumeIdentifier for cross-drive detection
             on_scan_progress: Callback for scan progress (files_found, dirs_scanned, current_file)
             on_analyze_progress: Callback for analysis progress (phase, current, total, message)
             on_delete_progress: Callback for deletion progress (current, total, current_file)
@@ -48,6 +56,8 @@ class ScanController:
             on_error: Callback for error messages
         """
         self._workflow = workflow
+        self._database = database
+        self._volume_identifier = volume_identifier
         self._on_scan_progress = on_scan_progress
         self._on_analyze_progress = on_analyze_progress
         self._on_delete_progress = on_delete_progress
@@ -66,6 +76,9 @@ class ScanController:
         self._files_found = 0
         self._dirs_scanned = 0
 
+        # Offline files tracking (path -> volume display name)
+        self._offline_files: dict[Path, str] = {}
+
     def start_scan(self, paths: list[Path], options: ScanOptions) -> None:
         """
         Start scanning the specified paths.
@@ -77,13 +90,21 @@ class ScanController:
         self._cancelled = False
         self._files_found = 0
         self._dirs_scanned = 0
+        self._offline_files.clear()
 
         # Store in workflow
         self._workflow.selected_paths = list(paths)
         self._workflow.scan_options = options
 
-        # Create scanner
-        self._scanner = DirectoryScanner(paths, options)
+        # Create scanner with database support for Library mode
+        if options.is_library_mode and self._database and self._volume_identifier:
+            self._scanner = DirectoryScanner(
+                paths, options,
+                database=self._database,
+                volume_identifier=self._volume_identifier,
+            )
+        else:
+            self._scanner = DirectoryScanner(paths, options)
 
         # Run in background thread
         self._scan_thread = threading.Thread(target=self._run_scan, daemon=True)
@@ -124,6 +145,9 @@ class ScanController:
 
             self._workflow.scan_result = scan_result
             self._workflow.mark_scan_complete()
+
+            # Update offline files tracking for Library mode
+            self._update_offline_files_from_database()
 
             if self._on_scan_complete:
                 wx.CallAfter(self._on_scan_complete, scan_result)
@@ -313,6 +337,50 @@ class ScanController:
                     marked.add(file_info.path)
 
         return marked
+
+    def get_offline_files(self) -> dict[Path, str]:
+        """Get files that are on offline volumes.
+
+        Returns:
+            Dict mapping file paths to volume display names
+        """
+        return dict(self._offline_files)
+
+    def _update_offline_files_from_database(self) -> None:
+        """Update offline files tracking from database volumes.
+
+        Called after scan to identify files from offline volumes that
+        were included from the database.
+        """
+        if not self._database or not self._volume_identifier:
+            return
+
+        if not self._workflow.scan_options or not self._workflow.scan_options.is_library_mode:
+            return
+
+        # Get volumes included in the scan from database
+        included_volume_ids = self._workflow.scan_options.include_database_volumes
+        if not included_volume_ids:
+            return
+
+        # Check each included volume's status
+        for volume_id in included_volume_ids:
+            volume = self._database.get_volume(volume_id)
+            if not volume:
+                continue
+
+            # Check if volume is currently mounted
+            current_mount = self._volume_identifier.find_volume_mount_point(volume_id)
+            if current_mount:
+                continue  # Volume is online
+
+            # Volume is offline - get its files from database
+            volume_files = self._database.get_files_by_volume(volume_id)
+            for vf in volume_files:
+                # Reconstruct path using last known mount point
+                if volume.last_mount_point:
+                    path = Path(volume.last_mount_point) / vf.relative_path
+                    self._offline_files[path] = volume.display_name
 
     @property
     def is_running(self) -> bool:

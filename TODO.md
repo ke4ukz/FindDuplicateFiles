@@ -16,10 +16,30 @@
 - [x] `settings_dialog.py` - All filter and preference options
 - [x] `file_preview_dialog.py` - Preview file contents before deletion
 - [x] `skipped_files_dialog.py` - Show errors with retry option
+- [x] `offline_drive_dialog.py` - Prompt to connect offline drives with retry/skip/cancel
 
 ### Widgets (Optional)
 - [ ] `file_list_ctrl.py` - Custom list control for file display (using built-in wx.ListCtrl for now)
 - [ ] `group_tree_ctrl.py` - Tree view for duplicate groups (using wx.ListCtrl for now)
+
+## Library Scan Mode (Completed)
+
+### Core Components
+- [x] `volume_id.py` - Cross-platform volume identification (macOS/Windows/Linux)
+- [x] `volume.py` - Volume and VolumeFile models
+- [x] `database.py` - SQLite database for persistent file metadata
+
+### GUI Integration
+- [x] Quick Scan / Library Scan mode toggle in folder selection
+- [x] Volume list with online/offline status indicators
+- [x] Volume alias editing
+- [x] Offline file indicators in review panel ([OFFLINE] prefix, gray text)
+- [x] Offline drive dialog during deletion (retry/specify location/skip/cancel)
+
+### Unit Tests
+- [x] `test_volume.py` - Volume and VolumeFile model tests
+- [x] `test_database.py` - FileDatabase SQLite manager tests
+- [x] `test_volume_id.py` - VolumeIdentifier tests with mocking
 
 ## Core Enhancements
 
